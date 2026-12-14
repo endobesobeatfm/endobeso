@@ -1,0 +1,45 @@
+      - name: Download folder from Google Drive
+        run: |
+          set -euo pipefail
+          pip install --quiet --upgrade gdown
+
+          FOLDER_ID="1Xgbh1J43mTOhLAAad0FX9GY89Msxy-XSqBBIxq0rRblzX3wUOhYwpaKsc84W4HBvI_9Njpkh"
+          OUT_DIR="drive_folder"
+          MAX_ATTEMPTS=5
+
+          rm -rf "$OUT_DIR"
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            echo "::group::Download attempt ${attempt}/${MAX_ATTEMPTS}"
+            rm -rf "$OUT_DIR"
+
+            if gdown "https://drive.google.com/drive/folders/${FOLDER_ID}" \
+                     --folder \
+                     -O "$OUT_DIR" \
+                     --retries 3 \
+                     --continue; then
+              if [ -d "$OUT_DIR" ] && [ -n "$(find "$OUT_DIR" -type f -print -quit)" ]; then
+                echo "Folder download succeeded (attempt ${attempt})."
+                echo "::endgroup::"
+                break
+              fi
+              echo "Download completed but folder is empty."
+            else
+              echo "gdown exited with a non-zero status."
+            fi
+
+            echo "::endgroup::"
+
+            if [ "$attempt" -eq "$MAX_ATTEMPTS" ]; then
+              echo "::error::Folder download failed after ${MAX_ATTEMPTS} attempts."
+              exit 1
+            fi
+
+            SLEEP=$((5 * 2 ** (attempt - 1)))
+            echo "Retrying in ${SLEEP}s..."
+            sleep "$SLEEP"
+          done
+
+          echo "Downloaded tree:"
+          find "$OUT_DIR" -type f | head -n 100
+          echo "Total files: $(find "$OUT_DIR" -type f | wc -l)"
