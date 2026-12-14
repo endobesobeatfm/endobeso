@@ -1,0 +1,27 @@
+name: Upload Drive File to Release
+
+on:
+  workflow_dispatch:
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Download from Google Drive
+        run: |
+          pip install gdown
+          gdown --id 1Xgbh1J43mTOhLAAad0FX9GY89Msxy-XSqBBIxq0rRblzX3wUOhYwpaKsc84W4HBvI_9Njpkh -O large_dataset.tar.gz
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-data
+          files: large_dataset.tar.gz
