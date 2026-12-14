@@ -1,24 +1,7 @@
-name: Upload Drive Folder to Release
-
-on:
-  workflow_dispatch:
-
-jobs:
-  transfer:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.x'
-
       - name: Download folder from Google Drive
         run: |
           set -euo pipefail
-          pip install --quiet gdown
+          pip install --quiet --upgrade gdown
 
           FOLDER_ID="1Xgbh1J43mTOhLAAad0FX9GY89Msxy-XSqBBIxq0rRblzX3wUOhYwpaKsc84W4HBvI_9Njpkh"
           OUT_DIR="drive_folder"
@@ -30,7 +13,11 @@ jobs:
             echo "::group::Download attempt ${attempt}/${MAX_ATTEMPTS}"
             rm -rf "$OUT_DIR"
 
-            if gdown --folder "https://drive.google.com/drive/folders/${FOLDER_ID}" -O "$OUT_DIR" --remaining-ok; then
+            if gdown "https://drive.google.com/drive/folders/${FOLDER_ID}" \
+                     --folder \
+                     -O "$OUT_DIR" \
+                     --retries 3 \
+                     --continue; then
               if [ -d "$OUT_DIR" ] && [ -n "$(find "$OUT_DIR" -type f -print -quit)" ]; then
                 echo "Folder download succeeded (attempt ${attempt})."
                 echo "::endgroup::"
@@ -56,50 +43,3 @@ jobs:
           echo "Downloaded tree:"
           find "$OUT_DIR" -type f | head -n 100
           echo "Total files: $(find "$OUT_DIR" -type f | wc -l)"
-
-      - name: Verify folder contents
-        run: |
-          set -euo pipefail
-          OUT_DIR="drive_folder"
-          MAX_ASSET=$((2 * 1024 * 1024 * 1024))     # 2 GB per asset
-          WARN_TOTAL=$((1900 * 1024 * 1024))        # ~1.9 GB total soft warn
-
-          [ -d "$OUT_DIR" ] || { echo "::error::Folder '$OUT_DIR' not found"; exit 1; }
-
-          FILE_COUNT=$(find "$OUT_DIR" -type f | wc -l)
-          [ "$FILE_COUNT" -gt 0 ] || { echo "::error::No files found in '$OUT_DIR'"; exit 1; }
-          echo "Files found: $FILE_COUNT"
-
-          echo "::group::Per-file sizes"
-          find "$OUT_DIR" -type f -printf '%s\t%p\n' | sort -nr | while IFS=$'\t' read -r size path; do
-            human=$(numfmt --to=iec --suffix=B "$size")
-            echo "$human  $path"
-            if [ "$size" -gt "$MAX_ASSET" ]; then
-              echo "::error::File '$path' is $human, exceeds the 2 GB per-asset limit."
-              exit 1
-            fi
-          done
-          echo "::endgroup::"
-
-          TOTAL=$(find "$OUT_DIR" -type f -printf '%s\n' | awk '{s+=$1} END {print s+0}')
-          echo "Total size: $(numfmt --to=iec --suffix=B "$TOTAL")"
-          if [ "$TOTAL" -gt "$WARN_TOTAL" ]; then
-            echo "::warning::Total folder size exceeds ~1.9 GB. Release upload may be slow or fail."
-          fi
-
-          echo "::group::Duplicate basename check"
-          DUPS=$(find "$OUT_DIR" -type f -printf '%f\n' | sort | uniq -d)
-          if [ -n "$DUPS" ]; then
-            echo "::error::Duplicate filenames detected (release assets are flat and would collide):"
-            echo "$DUPS"
-            exit 1
-          fi
-          echo "No duplicate basenames."
-          echo "::endgroup::"
-
-      - name: Upload folder files to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0-data
-          files: drive_folder/**/*
-          fail_on_unmatched_files: true
